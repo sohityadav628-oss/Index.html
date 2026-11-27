@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>स्लाइडिंग पज़ल गेम (Sliding Puzzle)</title>
+    <!-- Google Fonts: Hindi (Noto Sans Devanagari) & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --bg-dark: #090d16;
+            --card-bg: rgba(17, 24, 39, 0.78);
+            --neon-cyan: #06b6d4;
+            --neon-purple: #8b5cf6;
+            --neon-emerald: #10b981;
+        }
+
+        body {
+            font-family: 'Noto Sans Devanagari', 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            background-image: 
+                radial-gradient(circle at 15% 20%, rgba(139, 92, 246, 0.16) 0%, transparent 45%),
+                radial-gradient(circle at 85% 80%, rgba(6, 182, 212, 0.16) 0%, transparent 45%);
+            color: #f8fafc;
+            min-height: 100vh;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+
+        /* ग्लासमोर्फिज़्म कंटेनर */
+        .glass-panel {
+            background: var(--card-bg);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        }
+
+        /* पज़ल बोर्ड का कंटेनर */
+        .puzzle-board {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 1.25rem;
+            border: 2px solid rgba(6, 182, 212, 0.28);
+            box-shadow: inset 0 0 25px rgba(0, 0, 0, 0.75), 0 0 25px rgba(6, 182, 212, 0.12);
+            touch-action: none; /* स्वाइप के दौरान पेज स्क्रॉल न हो */
+        }
+
+        /* स्लाइडिंग टाइल्स का स्मूद ट्रांज़िशन */
+        .puzzle-tile {
+            position: absolute;
+            top: 0;
+            left: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+            font-weight: 800;
+            border-radius: 0.9rem;
+            cursor: pointer;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), 
+                        background 0.25s ease, 
+                        border-color 0.25s ease,
+                        box-shadow 0.25s ease;
+            will-change: transform;
+        }
+
+        /* सामान्य टाइल स्टाइल */
+        .tile-normal {
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            border: 1.5px solid rgba(56, 189, 248, 0.32);
+            color: #e2e8f0;
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+        }
+
+        .tile-normal:hover {
+            border-color: rgba(56, 189, 248, 0.75);
+            box-shadow: 0 0 16px rgba(6, 182, 212, 0.35);
+        }
+
+        .tile-normal:active {
+            filter: brightness(1.15);
+        }
+
+        /* सही स्थान पर लगी टाइल का नियॉन ग्रीन हाइलाइट */
+        .tile-correct {
+            background: linear-gradient(145deg, rgba(16, 185, 129, 0.24), rgba(6, 78, 59, 0.55));
+            border: 1.5px solid rgba(52, 211, 153, 0.75);
+            color: #a7f3d0;
+            box-shadow: 0 0 18px rgba(16, 185, 129, 0.32), inset 0 1px 2px rgba(255, 255, 255, 0.18);
+        }
+
+        /* बटन ग्रेडिएंट और एनिमेशन */
+        .btn-neon {
+            background: linear-gradient(135deg, #06b6d4, #6366f1);
+            box-shadow: 0 6px 20px rgba(6, 182, 212, 0.35);
+            transition: all 0.2s ease;
+        }
+
+        .btn-neon:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(99, 102, 241, 0.5);
+        }
+
+        .btn-neon:active {
+            transform: translateY(0);
+        }
+
+        /* विक्ट्री मोडल एनिमेशन */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.85) translateY(12px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* कन्फ़ेटी कैनवास */
+        #confettiCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 60;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4 sm:p-6">
+
+    <!-- जीत का जश्न दिखाने के लिए कन्फ़ेटी लेयर -->
+    <canvas id="confettiCanvas"></canvas>
+
+    <!-- मुख्य गेम कंटेनर -->
+    <main class="w-full max-w-md glass-panel rounded-3xl p-5 sm:p-7 flex flex-col gap-5 relative z-10">
+        
+        <!-- हेडर और टाइटल -->
+        <header class="text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-300 text-xs font-semibold mb-2">
+                <span>🧩 दिमागी कसरत</span>
+                <span>•</span>
+                <span>नंबर पज़ल</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-cyan-300 via-sky-200 to-indigo-300 bg-clip-text text-transparent">
+                स्लाइडिंग पज़ल गेम
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-400 mt-1">
+                संख्याओं को सही क्रम (1 से शुरू) में लगाएं
+            </p>
+        </header>
+
+        <!-- कठिनाई स्तर चयन (Difficulty Selector) -->
+        <div class="grid grid-cols-2 gap-2 p-1.5 bg-slate-900/90 rounded-2xl border border-slate-800" role="group" aria-label="कठिनाई स्तर चुनें">
+            <button id="btnEasy" onclick="setDifficulty(3)" 
+                class="py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-sm">
+                <span>3×3</span>
+                <span class="text-xs opacity-90">(आसान)</span>
+            </button>
+            <button id="btnHard" onclick="setDifficulty(4)" 
+                class="py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent">
+                <span>4×4</span>
+                <span class="text-xs opacity-90">(कठिन)</span>
+            </button>
+        </div>
+
+        <!-- लाइव स्टेट्स बार: चालें और समय -->
+        <div class="grid grid-cols-2 gap-3">
+            <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-3 flex flex-col items-center justify-center">
+                <span class="text-xs text-slate-400 font-medium">चालें (Moves)</span>
+                <span id="moveCount" class="text-xl sm:text-2xl font-extrabold text-cyan-300 mt-0.5">0</span>
+            </div>
+            <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-3 flex flex-col items-center justify-center">
+                <span class="text-xs text-slate-400 font-medium">समय (Time)</span>
+                <span id="timerDisplay" class="text-xl sm:text-2xl font-extrabold text-indigo-300 mt-0.5">00:00</span>
+            </div>
+        </div>
+
+        <!-- पज़ल ग्रिड एरिया -->
+        <div class="w-full px-1">
+            <div id="puzzleBoard" class="puzzle-board" aria-label="पज़ल बोर्ड">
+                <!-- JavaScript द्वारा टाइल्स यहाँ रेंडर की जाएंगी -->
+            </div>
+        </div>
+
+        <!-- नीचे के नियंत्रण बटन -->
+        <div class="flex flex-col sm:flex-row items-center gap-3 pt-1">
+            <button id="newGameBtn" onclick="startNewGame()" 
+                class="w-full btn-neon text-white font-bold py-3.5 px-5 rounded-2xl flex items-center justify-center gap-2 text-base cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>नया गेम (Shuffle)</span>
+            </button>
+        </div>
+
+        <!-- खेलने का संक्षिप्त निर्देश -->
+        <div class="text-center text-[11px] sm:text-xs text-slate-400 flex items-center justify-center gap-3 pt-1 border-t border-slate-800/80">
+            <span class="flex items-center gap-1">
+                <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                हरा = सही जगह
+            </span>
+            <span>•</span>
+            <span>टाइल दबाएं, स्वाइप करें या Arrow Keys उपयोग करें</span>
+        </div>
+    </main>
+
+    <!-- जीत का बधाई मोडल (Victory Modal) -->
+    <div id="victoryModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel max-w-sm w-full rounded-3xl p-6 sm:p-8 text-center border border-emerald-400/40 shadow-[0_0_50px_rgba(16,185,129,0.25)] animate-pop">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-3xl shadow-inner">
+                🏆
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-emerald-300 mb-1">
+                बधाई हो! आप जीत गए!
+            </h2>
+            <p class="text-sm text-slate-300 mb-5">
+                आपने पज़ल को सफलतापूर्वक हल कर लिया है।
+            </p>
+
+            <!-- स्कोर कार्ड -->
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-900/90 rounded-2xl p-3 border border-slate-800">
+                    <div class="text-xs text-slate-400">कुल चालें</div>
+                    <div id="finalMoves" class="text-xl font-extrabold text-cyan-300 mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-900/90 rounded-2xl p-3 border border-slate-800">
+                    <div class="text-xs text-slate-400">कुल समय</div>
+                    <div id="finalTime" class="text-xl font-extrabold text-indigo-300 mt-0.5">00:00</div>
+                </div>
+            </div>
+
+            <button onclick="closeVictoryAndRestart()" 
+                class="w-full btn-neon text-white font-bold py-3.5 px-6 rounded-2xl text-base cursor-pointer">
+                फिर से खेलें (Play Again)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // गेम की मुख्य स्टेट और वेरिएबल्स (Game State)
+        // ==========================================
+        let gridSize = 3; // डिफ़ॉल्ट 3x3 (आसान)
+        let board = [];   // 1D ऐरे जिसमें टाइल नंबर होंगे (0 खाली स्थान को दर्शाता है)
+        let tileElements = {}; // DOM तत्वों को ट्रैक करने के लिए मैप
+        let moves = 0;
+        let secondsElapsed = 0;
+        let timerInterval = null;
+        let isGameActive = false;
+        let isSolved = false;
+
+        // DOM रेफ़रेंस
+        const puzzleBoardEl = document.getElementById('puzzleBoard');
+        const moveCountEl = document.getElementById('moveCount');
+        const timerDisplayEl = document.getElementById('timerDisplay');
+        const victoryModalEl = document.getElementById('victoryModal');
+        const finalMovesEl = document.getElementById('finalMoves');
+        const finalTimeEl = document.getElementById('finalTime');
+        const btnEasy = document.getElementById('btnEasy');
+        const btnHard = document.getElementById('btnHard');
+
+        // ==========================================
+        // कठिनाई स्तर बदलना (3x3 या 4x4)
+        // ==========================================
+        function setDifficulty(size) {
+            if (gridSize === size && board.length > 0) return;
+            gridSize = size;
+
+            // बटन की सक्रिय स्टाइल अपडेट करें
+            if (size === 3) {
+                btnEasy.className = "py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-sm";
+                btnHard.className = "py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+            } else {
+                btnHard.className = "py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 bg-indigo-500/25 text-indigo-300 border border-indigo-400/40 shadow-sm";
+                btnEasy.className = "py-2.5 px-3 rounded-xl text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+            }
+
+            startNewGame();
+        }
+
+        // ==========================================
+        // सॉल्व होने योग्य (Solvable) शफ़ल एल्गोरिदम
+        // ==========================================
+        function generateSolvableBoard(size) {
+            const totalTiles = size * size;
+            let arr = [];
+            for (let i = 1; i < totalTiles; i++) {
+                arr.push(i);
+            }
+            arr.push(0); // 0 का अर्थ खाली स्थान
+
+            // फिशर-येट्स (Fisher-Yates) शफ़ल तब तक चलाएं जब तक बोर्ड सॉल्व होने योग्य न हो और पहले से हल न हो
+            do {
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+            } while (!isBoardSolvable(arr, size) || checkWinCondition(arr));
+
+            return arr;
+        }
+
+        // गणितीय रूप से जांचें कि बोर्ड हल हो सकता है या नहीं (Inversion Count नियम)
+        function isBoardSolvable(arr, size) {
+            let inversions = 0;
+            for (let i = 0; i < arr.length; i++) {
+                if (arr[i] === 0) continue;
+                for (let j = i + 1; j < arr.length; j++) {
+                    if (arr[j] === 0) continue;
+                    if (arr[i] > arr[j]) {
+                        inversions++;
+                    }
+                }
+            }
+
+            // विषम ग्रिड (3x3) के लिए: इनवर्ज़न की संख्या सम (Even) होनी चाहिए
+            if (size % 2 === 1) {
+                return inversions % 2 === 0;
+            } else {
+                // सम ग्रिड (4x4) के लिए: नीचे से खाली स्थान की पंक्ति (1-indexed) पर निर्भर करता है
+                const emptyIndex = arr.indexOf(0);
+                const emptyRowFromTop = Math.floor(emptyIndex / size);
+                const emptyRowFromBottom = size - emptyRowFromTop;
+
+                if (emptyRowFromBottom % 2 === 0) {
+                    return inversions % 2 === 1;
+                } else {
+                    return inversions % 2 === 0;
+                }
+            }
+        }
+
+        // ==========================================
+        // नया गेम शुरू करना और बोर्ड रेंडर करना
+        // ==========================================
+        function startNewGame() {
+            stopTimer();
+            stopConfetti();
+            victoryModalEl.classList.add('hidden');
+            victoryModalEl.classList.remove('flex');
+
+            moves = 0;
+            secondsElapsed = 0;
+            isGameActive = false;
+            isSolved = false;
+
+            updateStatsUI();
+            board = generateSolvableBoard(gridSize);
+            createBoardTiles();
+            updateTilePositions();
+        }
+
+        // टाइल DOM तत्व बनाना
+        function createBoardTiles() {
+            puzzleBoardEl.innerHTML = '';
+            tileElements = {};
+
+            const totalTiles = gridSize * gridSize;
+            for (let num = 1; num < totalTiles; num++) {
+                const tile = document.createElement('button');
+                tile.type = 'button';
+                tile.textContent = num;
+                tile.className = 'puzzle-tile tile-normal';
+                tile.setAttribute('aria-label', `टाइल ${num}`);
+
+                // क्लिक या टैप पर टाइल खिसकाएं
+                tile.addEventListener('click', () => handleTileClick(num));
+
+                puzzleBoardEl.appendChild(tile);
+                tileElements[num] = tile;
+            }
+        }
+
+        // टाइल्स की पोज़िशन और सही स्थान का हाइलाइट अपडेट करना
+        function updateTilePositions() {
+            const gapPercent = gridSize === 3 ? 3.2 : 2.5; // टाइल्स के बीच का गैप (%)
+            const totalGap = gapPercent * (gridSize + 1);
+            const tileSizePercent = (100 - totalGap) / gridSize;
+            const fontSizeClass = gridSize === 3 ? 'clamp(1.75rem, 7vw, 2.5rem)' : 'clamp(1.35rem, 5.2vw, 1.9rem)';
+
+            board.forEach((num, index) => {
+                if (num === 0) return; // खाली जगह को छोड़ें
+
+                const tile = tileElements[num];
+                const row = Math.floor(index / gridSize);
+                const col = index % gridSize;
+
+                const xPercent = gapPercent + col * (tileSizePercent + gapPercent);
+                const yPercent = gapPercent + row * (tileSizePercent + gapPercent);
+
+                tile.style.width = `${tileSizePercent}%`;
+                tile.style.height = `${tileSizePercent}%`;
+                tile.style.fontSize = fontSizeClass;
+                // प्रतिशत आधारित ट्रांसलेट ताकि रिस्पॉन्सिव रहे
+                const translateX = (xPercent / tileSizePercent) * 100;
+                const translateY = (yPercent / tileSizePercent) * 100;
+                tile.style.transform = `translate3d(${translateX}%, ${translateY}%, 0)`;
+
+                // जांचें कि क्या टाइल अपने सही स्थान (num - 1) पर है
+                if (index === num - 1) {
+                    tile.classList.remove('tile-normal');
+                    tile.classList.add('tile-correct');
+                } else {
+                    tile.classList.remove('tile-correct');
+                    tile.classList.add('tile-normal');
+                }
+            });
+        }
+
+        // ==========================================
+        // टाइल मूवमेंट लॉजिक (Click, Keyboard & Swipe)
+        // ==========================================
+        function handleTileClick(num) {
+            if (isSolved) return;
+
+            const tileIndex = board.indexOf(num);
+            const emptyIndex = board.indexOf(0);
+
+            if (isAdjacent(tileIndex, emptyIndex)) {
+                moveTile(tileIndex, emptyIndex);
+            }
+        }
+
+        // जांचें कि दो इंडेक्स ग्रिड में अगल-बगल हैं या नहीं
+        function isAdjacent(idx1, idx2) {
+            const row1 = Math.floor(idx1 / gridSize);
+            const col1 = idx1 % gridSize;
+            const row2 = Math.floor(idx2 / gridSize);
+            const col2 = idx2 % gridSize;
+
+            return Math.abs(row1 - row2) + Math.abs(col1 - col2) === 1;
+        }
+
+        // टाइल और खाली स्थान की अदला-बदली करें
+        function moveTile(fromIndex, emptyIndex) {
+            if (!isGameActive) {
+                isGameActive = true;
+                startTimer();
+            }
+
+            // ऐरे में स्वैप करें
+            [board[fromIndex], board[emptyIndex]] = [board[emptyIndex], board[fromIndex]];
+            moves++;
+            updateStatsUI();
+            updateTilePositions();
+
+            // जीत की जांच करें
+            if (checkWinCondition(board)) {
+                handleVictory();
+            }
+        }
+
+        // कीबोर्ड Arrow Keys सपोर्ट
+        document.addEventListener('keydown', (e) => {
+            if (isSolved) return;
+
+            const emptyIndex = board.indexOf(0);
+            const emptyRow = Math.floor(emptyIndex / gridSize);
+            const emptyCol = emptyIndex % gridSize;
+            let targetIndex = -1;
+
+            // ArrowUp दबाने पर खाली जगह के नीचे वाली टाइल ऊपर खिसकेगी
+            if (e.key === 'ArrowUp' && emptyRow < gridSize - 1) {
+                targetIndex = emptyIndex + gridSize;
+            } else if (e.key === 'ArrowDown' && emptyRow > 0) {
+                targetIndex = emptyIndex - gridSize;
+            } else if (e.key === 'ArrowLeft' && emptyCol < gridSize - 1) {
+                targetIndex = emptyIndex + 1;
+            } else if (e.key === 'ArrowRight' && emptyCol > 0) {
+                targetIndex = emptyIndex - 1;
+            }
+
+            if (targetIndex !== -1) {
+                e.preventDefault();
+                moveTile(targetIndex, emptyIndex);
+            }
+        });
+
+        // टच स्वाइप (Touch Swipe) सपोर्ट मोबाइल के लिए
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        puzzleBoardEl.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }
+        }, { passive: true });
+
+        puzzleBoardEl.addEventListener('touchend', (e) => {
+            if (isSolved || e.changedTouches.length === 0) return;
+
+            const dx = e.changedTouches[0].clientX - touchStartX;
+            const dy = e.changedTouches[0].clientY - touchStartY;
+            const absX = Math.abs(dx);
+            const absY = Math.abs(dy);
+
+            // न्यूनतम 25px स्वाइप होने पर ही मूव करें (सामान्य टैप को प्रभावित न करे)
+            if (Math.max(absX, absY) < 25) return;
+
+            const emptyIndex = board.indexOf(0);
+            const emptyRow = Math.floor(emptyIndex / gridSize);
+            const emptyCol = emptyIndex % gridSize;
+            let targetIndex = -1;
+
+            if (absX > absY) {
+                if (dx < 0 && emptyCol < gridSize - 1) targetIndex = emptyIndex + 1; // बाएं स्वाइप
+                else if (dx > 0 && emptyCol > 0) targetIndex = emptyIndex - 1;      // दाएं स्वाइप
+            } else {
+                if (dy < 0 && emptyRow < gridSize - 1) targetIndex = emptyIndex + gridSize; // ऊपर स्वाइप
+                else if (dy > 0 && emptyRow > 0) targetIndex = emptyIndex - gridSize;      // नीचे स्वाइप
+            }
+
+            if (targetIndex !== -1) {
+                moveTile(targetIndex, emptyIndex);
+            }
+        }, { passive: true });
+
+        // ==========================================
+        // जीत की जांच, टाइमर और स्कोर अपडेट
+        // ==========================================
+        function checkWinCondition(currentBoard) {
+            for (let i = 0; i < currentBoard.length - 1; i++) {
+                if (currentBoard[i] !== i + 1) return false;
+            }
+            return currentBoard[currentBoard.length - 1] === 0;
+        }
+
+        function startTimer() {
+            stopTimer();
+            timerInterval = setInterval(() => {
+                secondsElapsed++;
+                updateStatsUI();
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        function formatTime(totalSeconds) {
+            const mins = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+            const secs = (totalSeconds % 60).toString().padStart(2, '0');
+            return `${mins}:${secs}`;
+        }
+
+        function updateStatsUI() {
+            moveCountEl.textContent = moves;
+            timerDisplayEl.textContent = formatTime(secondsElapsed);
+        }
+
+        function handleVictory() {
+            isSolved = true;
+            isGameActive = false;
+            stopTimer();
+
+            finalMovesEl.textContent = moves;
+            finalTimeEl.textContent = formatTime(secondsElapsed);
+
+            // थोड़ा रुककर मोडल और कन्फ़ेटी दिखाएं ताकि आखिरी टाइल स्लाइड होती दिखे
+            setTimeout(() => {
+                victoryModalEl.classList.remove('hidden');
+                victoryModalEl.classList.add('flex');
+                launchConfetti();
+            }, 300);
+        }
+
+        function closeVictoryAndRestart() {
+            startNewGame();
+        }
+
+        // ==========================================
+        // जीत पर हल्का कन्फ़ेटी एनिमेशन (Confetti Effect)
+        // ==========================================
+        const confettiCanvas = document.getElementById('confettiCanvas');
+        const ctx = confettiCanvas.getContext('2d');
+        let confettiPieces = [];
+        let confettiAnimId = null;
+
+        function resizeConfettiCanvas() {
+            confettiCanvas.width = window.innerWidth;
+            confettiCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeConfettiCanvas);
+
+        function launchConfetti() {
+            resizeConfettiCanvas();
+            confettiPieces = [];
+            const colors = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#38bdf8'];
+
+            for (let i = 0; i < 90; i++) {
+                confettiPieces.push({
+                    x: Math.random() * confettiCanvas.width,
+                    y: Math.random() * confettiCanvas.height - confettiCanvas.height,
+                    w: Math.random() * 9 + 5,
+                    h: Math.random() * 6 + 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    speedY: Math.random() * 3 + 2,
+                    speedX: Math.random() * 2 - 1,
+                    rotation: Math.random() * 360,
+                    rotSpeed: Math.random() * 6 - 3
+                });
+            }
+            animateConfetti();
+        }
+
+        function animateConfetti() {
+            ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            confettiPieces.forEach(p => {
+                p.y += p.speedY;
+                p.x += p.speedX;
+                p.rotation += p.rotSpeed;
+
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate((p.rotation * Math.PI) / 180);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                ctx.restore();
+
+                if (p.y > confettiCanvas.height) {
+                    p.y = -10;
+                    p.x = Math.random() * confettiCanvas.width;
+                }
+            });
+            confettiAnimId = requestAnimationFrame(animateConfetti);
+        }
+
+        function stopConfetti() {
+            if (confettiAnimId) {
+                cancelAnimationFrame(confettiAnimId);
+                confettiAnimId = null;
+            }
+            ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        }
+
+        // विंडो लोड होने पर गेम शुरू करें
+        window.onload = function() {
+            startNewGame();
+        };
+    </script>
+</body>
+</html>
